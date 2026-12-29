@@ -1,21 +1,28 @@
 #include <ncurses.h>
 #include <string.h>
 #include <stdlib.h>
+
 typedef struct {
     WINDOW *win;
     int y, x, height, width;
     const char *label;
     bool focused;
 } Button;
-enum {
 
-pressed_btn0,
-pressed_btn1,
-pressed_btn2,
-pressed_btn3,
-pressed_DEFAULT,
+enum {
+    BTN_NEXT_1 = 0,
+    BTN_TRASH_1,
+    BTN_NEXT_2,
+    BTN_TRASH_2,
+    BTN_SLIDESHOW,
+    BTN_PLAIN_COLOR,
+    NUM_BUTTONS
 };
+
 void draw_button(Button *btn) {
+    if (btn->y + btn->height > LINES || btn->x + btn->width > COLS) {
+        return;
+    }
     werase(btn->win);
     if (btn->focused) {
         wattron(btn->win, A_REVERSE | A_BOLD);
@@ -25,7 +32,25 @@ void draw_button(Button *btn) {
     if (btn->focused) {
         wattroff(btn->win, A_REVERSE | A_BOLD);
     }
-    wrefresh(btn->win);
+    wnoutrefresh(btn->win); 
+}
+
+void redraw_all(Button btns[], int count) {
+    erase();                
+    wnoutrefresh(stdscr);   
+    for (int i = 0; i < count; i++) {
+        draw_button(&btns[i]);
+    }
+    doupdate();             
+}
+
+void run_quiet_cmd(const char *cmd) {
+    def_prog_mode();      
+    endwin();             
+    int ret = system(cmd);
+    (void)ret;
+    reset_prog_mode();    
+    refresh();            
 }
 
 int main() {
@@ -34,92 +59,105 @@ int main() {
     noecho();
     curs_set(0);
     keypad(stdscr, TRUE);
-    mousemask(BUTTON1_CLICKED, NULL); // Enable left mouse clicks
-    const char *text1 = "NEXT WINDOW 1";
-    const char *text2 = "TRASH WINDOW 1";
-    const char *text3 = "NEXT WINDOW 2";
-    const char *text4 = "TRASH WINDOW 2";
+    mousemask(BUTTON1_CLICKED, NULL);
 
-    int w1 = strlen(text1) + 4;
-    int w2 = strlen(text2) + 4;
-    int w3 = strlen(text3) + 4;
-    int w4 = strlen(text4) + 4;
+    const char *labels[NUM_BUTTONS] = {
+        "NEXT WINDOW 1",
+        "TRASH WINDOW 1",
+        "NEXT WINDOW 2",
+        "TRASH WINDOW 2",
+        "SLIDESHOW",
+        "PLAIN COLOR"
+    };
+
+    int coords[NUM_BUTTONS][2] = {
+        {5, 10}, {10, 10},
+        {5, 30}, {10, 30},
+        {15, 10}, {15, 30}
+    };
+
+    Button btns[NUM_BUTTONS];
     int h = 3;
-    Button btn0 = { newwin(h, w1, 5, 10), 5, 10, h, w1, text1, true };
-    Button btn1 = { newwin(h, w2, 10, 10), 10, 10, h, w2, text2, true };
-    Button btn2 = { newwin(h, w3, 5, 30), 5, 30, h, w3, text3, true };
-    Button btn3 = { newwin(h, w4, 10, 30), 10, 30, h, w4, text4, true };
-    refresh();
-    draw_button(&btn0);
-    draw_button(&btn1);
-    draw_button(&btn2);
-    draw_button(&btn3);
+
+    for (int i = 0; i < NUM_BUTTONS; i++) {
+        int w = strlen(labels[i]) + 4;
+        btns[i] = (Button){
+            .win = newwin(h, w, coords[i][0], coords[i][1]),
+            .y = coords[i][0],
+            .x = coords[i][1],
+            .height = h,
+            .width = w,
+            .label = labels[i],
+            .focused = true
+        };
+    }
+
+    redraw_all(btns, NUM_BUTTONS);
+
     int ch;
     MEVENT event;
     while ((ch = getch()) != 'q') {
-      int  clicked = -1;
-        // Keyboard activation
-        if (ch == '\n' || ch == ' ') {
-            clicked = pressed_DEFAULT;
-        }
-        // Mouse activation
-        else if (ch == KEY_MOUSE && getmouse(&event) == OK) {
-            if (event.bstate & BUTTON1_CLICKED) {
-                if (event.y >= btn0.y && event.y < btn0.y + btn0.height &&
-                    event.x >= btn0.x && event.x < btn0.x + btn0.width) {
-                    clicked = pressed_btn0;
-                }
-            if (event.y >= btn1.y && event.y < btn1.y + btn1.height &&
-                    event.x >= btn1.x && event.x < btn1.x + btn1.width) {
-                    clicked = pressed_btn1;
-                }
-            if (event.y >= btn2.y && event.y < btn2.y + btn2.height &&
-                    event.x >= btn2.x && event.x < btn2.x + btn2.width) {
-                    clicked = pressed_btn2;
-                }
-            if (event.y >= btn3.y && event.y < btn3.y + btn3.height &&
-                    event.x >= btn3.x && event.x < btn3.x + btn3.width) {
-                    clicked = pressed_btn3;
-                }
+        if (ch == KEY_RESIZE) {
            
-        }
-        }
-        if (clicked== pressed_btn0) {
-            system("qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "
-       "'var d = desktops()[0]; "
-       "d.currentConfigGroup = [\"Wallpaper\", \"org.kde.slideshow\", \"General\"]; "
-       "var i = d.readConfig(\"SlideInterval\"); "
-       "d.writeConfig(\"SlideInterval\", Number(i) + 1); "
-       "d.writeConfig(\"SlideInterval\", i);' >/dev/null 2>&1");
-
-            refresh();
-        }
-        if (clicked== pressed_btn1) {
-            system("qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.wallpaper 0 | sed -n 's|^Image: ||p' | xargs -d '\n' gio trash");
-
-            refresh();
-        }
-if (clicked== pressed_btn2) {
-            system("qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "
-       "'var d = desktops()[1]; "
-       "d.currentConfigGroup = [\"Wallpaper\", \"org.kde.slideshow\", \"General\"]; "
-       "var i = d.readConfig(\"SlideInterval\"); "
-       "d.writeConfig(\"SlideInterval\", Number(i) + 1); "
-       "d.writeConfig(\"SlideInterval\", i);' >/dev/null 2>&1");
-
-            refresh();
-        }
-if (clicked== pressed_btn3) {
-            system("qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.wallpaper 1 | sed -n 's|^Image: ||p' | xargs -d '\n' gio trash");
-
-            refresh();
+            for (int i = 0; i < NUM_BUTTONS; i++) {
+                if (btns[i].y + btns[i].height <= LINES && btns[i].x + btns[i].width <= COLS) {
+                    wresize(btns[i].win, btns[i].height, btns[i].width);
+                    mvwin(btns[i].win, btns[i].y, btns[i].x);
+                }
+            }
+            redraw_all(btns, NUM_BUTTONS);
+            continue;
         }
 
+        int clicked = -1;
+        if (ch == KEY_MOUSE && getmouse(&event) == OK) {
+            if (event.bstate & BUTTON1_CLICKED) {
+                for (int i = 0; i < NUM_BUTTONS; i++) {
+                    if (event.y >= btns[i].y && event.y < btns[i].y + btns[i].height &&
+                        event.x >= btns[i].x && event.x < btns[i].x + btns[i].width) {
+                        clicked = i;
+                        break;
+                    }
+                }
+            }
         }
-    delwin(btn0.win);
-    delwin(btn1.win);
-    delwin(btn2.win);
-    delwin(btn3.win);
+
+        if (clicked != -1) {
+            switch (clicked) {
+                case BTN_NEXT_1:
+                    run_quiet_cmd("qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "
+                                  "'var d = desktops()[0]; d.currentConfigGroup = [\"Wallpaper\", \"org.kde.slideshow\", \"General\"]; "
+                                  "var i = d.readConfig(\"SlideInterval\"); d.writeConfig(\"SlideInterval\", Number(i) + 1); "
+                                  "d.writeConfig(\"SlideInterval\", i);' >/dev/null 2>&1");
+                    break;
+                case BTN_TRASH_1:
+                    run_quiet_cmd("qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.wallpaper 0 | sed -n 's|^Image: ||p' | xargs -d '\\n' gio trash >/dev/null 2>&1");
+                    break;
+                case BTN_NEXT_2:
+                    run_quiet_cmd("qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "
+                                  "'var d = desktops()[1]; d.currentConfigGroup = [\"Wallpaper\", \"org.kde.slideshow\", \"General\"]; "
+                                  "var i = d.readConfig(\"SlideInterval\"); d.writeConfig(\"SlideInterval\", Number(i) + 1); "
+                                  "d.writeConfig(\"SlideInterval\", i);' >/dev/null 2>&1");
+                    break;
+                case BTN_TRASH_2:
+                    run_quiet_cmd("qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.wallpaper 1 | sed -n 's|^Image: ||p' | xargs -d '\\n' gio trash >/dev/null 2>&1");
+                    break;
+                case BTN_SLIDESHOW:
+                    run_quiet_cmd("qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript \"desktops().forEach(d => { d.wallpaperPlugin = 'org.kde.slideshow'; });\" >/dev/null 2>&1");
+                    break;
+                case BTN_PLAIN_COLOR:
+                    run_quiet_cmd("qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript \"desktops().forEach(d => { d.wallpaperPlugin = 'org.kde.color'; });\" >/dev/null 2>&1");
+                    break;
+            }
+            
+            redraw_all(btns, NUM_BUTTONS);
+        }
+    }
+
+    for (int i = 0; i < NUM_BUTTONS; i++) {
+        delwin(btns[i].win);
+    }
     endwin();
     return 0;
 }
+
